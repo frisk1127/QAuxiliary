@@ -22,6 +22,7 @@
 package xyz.nextalone.hook
 
 import android.app.Activity
+import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.widget.CheckBox
@@ -36,20 +37,22 @@ import io.github.qauxv.base.annotation.UiItemAgentEntry
 import io.github.qauxv.dsl.FunctionEntryRouter
 import io.github.qauxv.hook.CommonSwitchFunctionHook
 import io.github.qauxv.util.Initiator
+import io.github.qauxv.util.Log
 import io.github.qauxv.util.QQVersion
 import io.github.qauxv.util.SyncUtils
 import io.github.qauxv.util.TIMVersion
 import io.github.qauxv.util.dexkit.DexKit
+import io.github.qauxv.util.dexkit.GuildPhotoPanelVB
 import io.github.qauxv.util.dexkit.Hd_AutoSendOriginalPhoto_guildPicker_Method
 import io.github.qauxv.util.dexkit.Hd_AutoSendOriginalPhoto_photoListPanel_Method
 import io.github.qauxv.util.requireMinQQVersion
 import io.github.qauxv.util.requireMinTimVersion
 import xyz.nextalone.util.clazz
 import xyz.nextalone.util.findHostView
-import xyz.nextalone.util.get
 import xyz.nextalone.util.hookAfter
 import xyz.nextalone.util.method
 import xyz.nextalone.util.throwOrTrue
+import java.lang.reflect.Modifier
 
 @FunctionHookEntry
 @UiItemAgentEntry
@@ -57,7 +60,8 @@ object AutoSendOriginalPhoto : CommonSwitchFunctionHook(
     targetProc = SyncUtils.PROC_MAIN or SyncUtils.PROC_PEAK,
     targets = arrayOf(
         Hd_AutoSendOriginalPhoto_guildPicker_Method,
-        Hd_AutoSendOriginalPhoto_photoListPanel_Method
+        Hd_AutoSendOriginalPhoto_photoListPanel_Method,
+        GuildPhotoPanelVB
     )
 ) {
 
@@ -84,8 +88,12 @@ object AutoSendOriginalPhoto : CommonSwitchFunctionHook(
         if (QAppUtils.isQQnt()) {
             //普通模式半屏Panel的原图勾选框
             val clz = "com.tencent.mobileqq.aio.panel.photo.PhotoPanelVB".clazz!!
+            val setQualityMethod = clz.declaredMethods.firstOrNull {
+                Modifier.isPublic(it.modifiers) && it.returnType == Void.TYPE && it.paramCount == 1 && it.parameterTypes[0] == Boolean::class.java
+            } ?: clz.declaredMethods.last { it.paramCount == 1 && it.parameterTypes[0] == Boolean::class.java }
+            setQualityMethod.isAccessible = true
             clz.declaredMethods.single { it.name == "handleUIState" }.hookAfter { param ->
-                clz.declaredMethods.last { it.paramCount == 1 && it.parameterTypes[0] == Boolean::class.java }.invoke(param.thisObject, true)
+                setQualityMethod.invoke(param.thisObject, true)
             }
             if (requireMinQQVersion(QQVersion.QQ_8_9_78)) {
                 //启动参数类-isQualityRaw
@@ -99,10 +107,17 @@ object AutoSendOriginalPhoto : CommonSwitchFunctionHook(
             }
 
             //频道半屏
-            "com.tencent.guild.aio.panel.photo.GuildPhotoPanelVB".clazz!!.method("e")!!.hookAfter {
-                val xVar = it.thisObject.get("a")
-                val checkBox = xVar.get("d") as CheckBox
-                checkBox.isChecked = true
+            runCatching {
+                val guildPhotoPanelClz = "com.tencent.guild.aio.panel.photo.GuildPhotoPanelVB".clazz
+                    ?: DexKit.loadClassFromCache(GuildPhotoPanelVB)
+                val targetMethod = guildPhotoPanelClz?.declaredMethods?.firstOrNull {
+                    it.paramCount == 1 && it.parameterTypes[0] == Context::class.java && View::class.java.isAssignableFrom(it.returnType)
+                } ?: guildPhotoPanelClz?.method("e")
+                targetMethod?.hookAfter { param ->
+                    findCheckBoxInBinding(param.thisObject)?.isChecked = true
+                }
+            }.onFailure {
+                Log.w("AutoSendOriginalPhoto: failed to hook GuildPhotoPanelVB", it)
             }
             //频道全屏和群聊部分情况全屏
             DexKit.requireMethodFromCache(Hd_AutoSendOriginalPhoto_guildPicker_Method).hookBefore {
@@ -130,5 +145,24 @@ object AutoSendOriginalPhoto : CommonSwitchFunctionHook(
                 checkBox?.isChecked = true
             }
         }
+    }
+
+    private fun findCheckBoxInBinding(vb: Any): CheckBox? {
+        for (field in vb.javaClass.declaredFields) {
+            if (Modifier.isStatic(field.modifiers)) continue
+            field.isAccessible = true
+            val value = field.get(vb) ?: continue
+            if (value is CheckBox) return value
+            val clsName = value.javaClass.name
+            if (clsName.startsWith("java.") || clsName.startsWith("android.") || clsName.startsWith("kotlin.")) continue
+            for (innerField in value.javaClass.declaredFields) {
+                if (Modifier.isStatic(innerField.modifiers)) continue
+                if (CheckBox::class.java.isAssignableFrom(innerField.type)) {
+                    innerField.isAccessible = true
+                    return innerField.get(value) as? CheckBox
+                }
+            }
+        }
+        return null
     }
 }

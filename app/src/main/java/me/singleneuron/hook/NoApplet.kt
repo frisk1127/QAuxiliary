@@ -23,7 +23,6 @@ package me.singleneuron.hook
 
 import android.app.Activity
 import android.content.Intent
-import android.util.Base64
 import androidx.core.net.toUri
 import io.github.qauxv.base.annotation.FunctionHookEntry
 import io.github.qauxv.base.annotation.UiItemAgentEntry
@@ -42,48 +41,16 @@ object NoApplet : CommonSwitchFunctionHook() {
     override val description = "感谢Alcatraz323开发的远离小程序，由神经元移植到Xposed"
     override val uiItemLocation = FunctionEntryRouter.Locations.Auxiliary.MESSAGE_CATEGORY
 
-    private fun decodeBase64QueryParam(value: String?): String? {
-        if (value.isNullOrEmpty()) return null
-        return runCatching {
-            String(Base64.decode(value.replace(' ', '+'), Base64.DEFAULT), Charsets.UTF_8)
-        }.getOrNull()
-    }
-
     override fun initOnce() = throwOrTrue {
         XposedBridge.hookAllMethods(Activity::class.java, "getIntent", object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
-                // Log.d("NoApplet started: "+param.thisObject::class.java.simpleName)
                 if (param.thisObject::class.java.simpleName != "JumpActivity") return
 
-                val originIntent = param.result as Intent
+                val originIntent = param.result as? Intent ?: return
                 val originUri = originIntent.data ?: return
                 val schemeUri = originUri.toString()
-                // Log.d("NoApplet schemeUri: $schemeUri")
 
-                if (schemeUri.contains("mqqapi://share/to_fri")) {
-                    val titleBase64 = originUri.getQueryParameter("title")
-                    val title = decodeBase64QueryParam(titleBase64)
-                    // Log.d("NoApplet title: $titleBase64 -> $title")
-                    val descBase64 = originUri.getQueryParameter("description")
-                    val desc = decodeBase64QueryParam(descBase64)
-                    // Log.d("NoApplet desc: $descBase64 -> $desc")
-                    val urlBase64 = originUri.getQueryParameter("url")
-                    val url = decodeBase64QueryParam(urlBase64)
-                    // Log.d("NoApplet url: $urlBase64 -> $url")
-
-                    val shareText = buildString {
-                        if (!title.isNullOrBlank()) appendLine(title)
-                        if (!desc.isNullOrBlank()) appendLine(desc)
-                        if (!url.isNullOrBlank()) appendLine(url)
-                    }
-                    param.result = Intent(originIntent).apply {
-                        data = null
-                        component = null
-                        action = Intent.ACTION_SEND
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                    }
-                } else if (schemeUri.contains("mini_program")) {
+                if (schemeUri.contains("mini_program")) {
                     val processScheme = NoAppletUtil.removeMiniProgramNode(schemeUri)
                     val newScheme = NoAppletUtil.replace(processScheme, "req_type", "MQ==")
                     param.result = originIntent.apply {

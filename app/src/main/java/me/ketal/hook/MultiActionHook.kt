@@ -115,47 +115,55 @@ object MultiActionHook : CommonSwitchFunctionHook(
     }
 
     private fun hookNt() {
-        if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
-            Initiator.loadClass("com.tencent.tim.aio.inputbar.TimMultiSelectBarVB").method("J")
-        } else {
-            Initiator.loadClass("com.tencent.mobileqq.aio.input.multiselect.MultiSelectBarVB").method("onCreateView")
-        }!!.hookAfter(this) {
-            val rootView = findViewNt(it.method.declaringClass, it.thisObject) ?: return@hookAfter
-            val context = rootView.context as AppActivity
-            val count = rootView.childCount
-            val iconResId: Int = if (ResUtils.isInNightMode()) R.drawable.ic_recall_28dp_white else R.drawable.ic_recall_28dp_black
-            if (rootView.findViewById<View?>(R.id.ketalRecallImageView) == null) {
-                if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
-                    // 20241228 TIM_NT 待优化布局
-                    val enableTalkBack = rootView.getChildAt(0).contentDescription != null
-                    rootView.addView(
-                        create(context, iconResId, enableTalkBack, it.thisObject).apply {
-                            layoutParams = rootView.getChildAt(0).layoutParams
-                        },
-                        count - 1
-                    )
-                    return@hookAfter
-                }
-                if (count >= 11) {
-                    // Since QQ 9.0.30, using view to separate
-                    val enableTalkBack = rootView.getChildAt(1).contentDescription != null
-                    val separator = View(context).apply {
-                        layoutParams = rootView.getChildAt(0).layoutParams
+        val createViewMethods = buildList {
+            if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
+                add(Initiator.loadClass("com.tencent.tim.aio.inputbar.TimMultiSelectBarVB").method("J")!!)
+            } else {
+                add(Initiator.loadClass("com.tencent.mobileqq.aio.input.multiselect.MultiSelectBarVB").method("onCreateView")!!)
+                Initiator.load("com.tencent.mobileqq.aio.input.multiselect.AskQBaoMultiSelectBarVB")
+                    ?.method("onCreateView")
+                    ?.let { add(it) }
+            }
+        }
+        createViewMethods.forEach { createViewMethod ->
+            createViewMethod.hookAfter(this) {
+                val rootView = findViewNt(it.method.declaringClass, it.thisObject) ?: return@hookAfter
+                val context = rootView.context as AppActivity
+                val count = rootView.childCount
+                val iconResId: Int = if (ResUtils.isInNightMode()) R.drawable.ic_recall_28dp_white else R.drawable.ic_recall_28dp_black
+                if (rootView.findViewById<View?>(R.id.ketalRecallImageView) == null) {
+                    if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
+                        // 20241228 TIM_NT 待优化布局
+                        val enableTalkBack = rootView.getChildAt(0).contentDescription != null
+                        rootView.addView(
+                            create(context, iconResId, enableTalkBack, it.thisObject).apply {
+                                layoutParams = rootView.getChildAt(0).layoutParams
+                            },
+                            count - 1
+                        )
+                        return@hookAfter
                     }
-                    rootView.addView(
-                        create(context, iconResId, enableTalkBack, it.thisObject).apply {
-                            layoutParams = rootView.getChildAt(1).layoutParams
-                        },
-                        count - 2
-                    )
-                    rootView.addView(separator, count - 1)
-                } else {
-                    val enableTalkBack = rootView.getChildAt(0).contentDescription != null
-                    rootView.addView(
-                        create(context, iconResId, enableTalkBack, it.thisObject),
-                        count - 1
-                    )
-                    setMargin(rootView)
+                    if (count >= 11) {
+                        // Since QQ 9.0.30, using view to separate
+                        val enableTalkBack = rootView.getChildAt(1).contentDescription != null
+                        val separator = View(context).apply {
+                            layoutParams = rootView.getChildAt(0).layoutParams
+                        }
+                        rootView.addView(
+                            create(context, iconResId, enableTalkBack, it.thisObject).apply {
+                                layoutParams = rootView.getChildAt(1).layoutParams
+                            },
+                            count - 2
+                        )
+                        rootView.addView(separator, count - 1)
+                    } else {
+                        val enableTalkBack = rootView.getChildAt(0).contentDescription != null
+                        rootView.addView(
+                            create(context, iconResId, enableTalkBack, it.thisObject),
+                            count - 1
+                        )
+                        setMargin(rootView)
+                    }
                 }
             }
         }

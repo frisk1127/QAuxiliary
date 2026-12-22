@@ -837,10 +837,12 @@ data object MultiSelectToBottomIntent : DexKitTarget.UsingStr() {
     override val filter = DexKitFilter.strInClsName("com/tencent/mobileqq/aio/input/multiselect")
 }
 
-data object MultiSelectBarVM : DexKitTarget.UsingStr() {
+data object MultiSelectBarVM : DexKitTarget.UsingStringVector() {
     override val findMethod: Boolean = false
     override val declaringClass = ""
-    override val traitString = arrayOf("MultiSelectBarVM")
+    override val traitStringVectors = arrayOf(
+        arrayOf("MultiSelectBarVM", "com.tencent.mobileqq.aio.event.MultiSelectEvent.UpdateSelectCount")
+    )
     override val filter = DexKitFilter.allowAll
 }
 
@@ -1031,6 +1033,13 @@ data object Hd_AutoSendOriginalPhoto_guildPicker_Method : DexKitTarget.UsingStr(
     override val traitString = arrayOf("isRaw")
     override val declaringClass = "Lcom/tencent/qqnt/qbasealbum/album/view/PickerBottomBarPart"
     override val filter = DexKitFilter.strInClsName("com/tencent/qqnt/qbasealbum/album/view/")
+}
+
+data object GuildPhotoPanelVB : DexKitTarget.UsingStr() {
+    override val findMethod: Boolean = false
+    override val declaringClass = "com.tencent.guild.aio.panel.photo.GuildPhotoPanelVB"
+    override val traitString = arrayOf("qualityCheckbox")
+    override val filter = DexKitFilter.strInClsName("com/tencent/guild/aio/panel/photo")
 }
 
 data object Hd_AutoSendOriginalPhoto_photoListPanel_Method : DexKitTarget.UsingStr() {
