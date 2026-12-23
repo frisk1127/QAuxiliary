@@ -73,10 +73,15 @@ jobs:
           echo 'org.gradle.vfs.watch=true' >> gradle.properties
           echo 'qauxv.override.ninja.path=/usr/bin/ninja' >> local.properties
           sed -i 's/org.gradle.configuration-cache=true//g' gradle.properties
+          keytool -genkeypair -v -keystore keystore.jks -storepass qauxv123 -keypass qauxv123 -alias qauxv -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=QAuxiliary, OU=Fork, O=Fork, L=CN, ST=CN, C=CN"
           ./gradlew :app:synthesizeDistReleaseApksCI
           ccache -s
           ls -lh app/build/outputs/ci/*.apk
         env:
+          KEYSTORE_PATH: "../keystore.jks"
+          KEYSTORE_PASSWORD: "qauxv123"
+          KEY_ALIAS: "qauxv"
+          KEY_PASSWORD: "qauxv123"
           QAUXV_OVERRIDE_CMAKE_VERSION: "3.31.0"
 
       - name: Upload Release APKs
