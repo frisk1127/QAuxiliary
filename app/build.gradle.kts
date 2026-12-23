@@ -175,6 +175,12 @@ android {
             println("No Signature Digest Configured")
         }
         getByName("release") {
+            val releaseAbiFilter = Version.getLocalProperty(project, "qauxv.override.releaseabi")
+            if (!releaseAbiFilter.isNullOrBlank()) {
+                ndk {
+                    abiFilters += releaseAbiFilter.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                }
+            }
             //noinspection NotShrinkingResources
             isShrinkResources = false
             isMinifyEnabled = false

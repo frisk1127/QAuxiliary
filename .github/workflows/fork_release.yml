@@ -72,11 +72,12 @@ jobs:
           echo 'org.gradle.parallel=true' >> gradle.properties
           echo 'org.gradle.vfs.watch=true' >> gradle.properties
           echo 'qauxv.override.ninja.path=/usr/bin/ninja' >> local.properties
+          echo 'qauxv.override.releaseabi=arm64-v8a' >> local.properties
           sed -i 's/org.gradle.configuration-cache=true//g' gradle.properties
           keytool -genkeypair -v -keystore keystore.jks -storepass qauxv123 -keypass qauxv123 -alias qauxv -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=QAuxiliary, OU=Fork, O=Fork, L=CN, ST=CN, C=CN"
-          ./gradlew :app:synthesizeDistReleaseApksCI
+          ./gradlew :app:assembleRelease
           ccache -s
-          ls -lh app/build/outputs/ci/*.apk
+          ls -lh app/build/outputs/apk/release/*.apk
         env:
           KEYSTORE_PATH: "../keystore.jks"
           KEYSTORE_PASSWORD: "qauxv123"
@@ -87,7 +88,7 @@ jobs:
       - name: Upload Release APKs
         uses: actions/upload-artifact@v7
         with:
-          name: QAuxiliary-release-apk
-          path: app/build/outputs/ci/*.apk
+          name: QAuxiliary-release-arm64-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 7
