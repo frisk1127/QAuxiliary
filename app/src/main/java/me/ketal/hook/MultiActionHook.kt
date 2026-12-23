@@ -26,6 +26,7 @@ import android.content.Context
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -70,6 +71,7 @@ import xyz.nextalone.util.invoke
 import xyz.nextalone.util.method
 import xyz.nextalone.util.throwOrTrue
 import java.lang.Thread.sleep
+import java.lang.reflect.Modifier
 import kotlin.concurrent.thread
 
 @FunctionHookEntry
@@ -115,57 +117,53 @@ object MultiActionHook : CommonSwitchFunctionHook(
     }
 
     private fun hookNt() {
-        val createViewMethods = buildList {
-            if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
-                add(Initiator.loadClass("com.tencent.tim.aio.inputbar.TimMultiSelectBarVB").method("J")!!)
-            } else {
-                add(Initiator.loadClass("com.tencent.mobileqq.aio.input.multiselect.MultiSelectBarVB").method("onCreateView")!!)
-                Initiator.load("com.tencent.mobileqq.aio.input.multiselect.AskQBaoMultiSelectBarVB")
-                    ?.method("onCreateView")
-                    ?.let { add(it) }
-            }
-        }
-        createViewMethods.forEach { createViewMethod ->
-            createViewMethod.hookAfter(this) {
-                val rootView = findViewNt(it.method.declaringClass, it.thisObject) ?: return@hookAfter
-                val context = rootView.context as AppActivity
-                val count = rootView.childCount
-                val iconResId: Int = if (ResUtils.isInNightMode()) R.drawable.ic_recall_28dp_white else R.drawable.ic_recall_28dp_black
-                if (rootView.findViewById<View?>(R.id.ketalRecallImageView) == null) {
-                    if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
-                        // 20241228 TIM_NT 待优化布局
-                        val enableTalkBack = rootView.getChildAt(0).contentDescription != null
-                        rootView.addView(
-                            create(context, iconResId, enableTalkBack, it.thisObject).apply {
-                                layoutParams = rootView.getChildAt(0).layoutParams
-                            },
-                            count - 1
-                        )
-                        return@hookAfter
-                    }
-                    if (count >= 11) {
-                        // Since QQ 9.0.30, using view to separate
-                        val enableTalkBack = rootView.getChildAt(1).contentDescription != null
-                        val separator = View(context).apply {
+        if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
+            Initiator.loadClass("com.tencent.tim.aio.inputbar.TimMultiSelectBarVB").method("J")
+        } else {
+            Initiator.loadClass("com.tencent.mobileqq.aio.input.multiselect.MultiSelectBarVB").method("onCreateView")
+        }!!.hookAfter(this) {
+            val rootView = findViewNt(it.method.declaringClass, it.thisObject) ?: return@hookAfter
+            val context = rootView.context as AppActivity
+            val count = rootView.childCount
+            val iconResId: Int = if (ResUtils.isInNightMode()) R.drawable.ic_recall_28dp_white else R.drawable.ic_recall_28dp_black
+            if (rootView.findViewById<View?>(R.id.ketalRecallImageView) == null) {
+                if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
+                    // 20241228 TIM_NT 待优化布局
+                    val enableTalkBack = rootView.getChildAt(0).contentDescription != null
+                    rootView.addView(
+                        create(context, iconResId, enableTalkBack, it.thisObject).apply {
                             layoutParams = rootView.getChildAt(0).layoutParams
-                        }
-                        rootView.addView(
-                            create(context, iconResId, enableTalkBack, it.thisObject).apply {
-                                layoutParams = rootView.getChildAt(1).layoutParams
-                            },
-                            count - 2
-                        )
-                        rootView.addView(separator, count - 1)
-                    } else {
-                        val enableTalkBack = rootView.getChildAt(0).contentDescription != null
-                        rootView.addView(
-                            create(context, iconResId, enableTalkBack, it.thisObject),
-                            count - 1
-                        )
-                        setMargin(rootView)
+                        },
+                        count - 1
+                    )
+                    return@hookAfter
+                }
+                if (count >= 11) {
+                    // Since QQ 9.0.30, using view to separate
+                    val enableTalkBack = rootView.getChildAt(1).contentDescription != null
+                    val separator = View(context).apply {
+                        layoutParams = rootView.getChildAt(0).layoutParams
                     }
+                    rootView.addView(
+                        create(context, iconResId, enableTalkBack, it.thisObject).apply {
+                            layoutParams = rootView.getChildAt(1).layoutParams
+                        },
+                        count - 2
+                    )
+                    rootView.addView(separator, count - 1)
+                } else {
+                    val enableTalkBack = rootView.getChildAt(0).contentDescription != null
+                    rootView.addView(
+                        create(context, iconResId, enableTalkBack, it.thisObject),
+                        count - 1
+                    )
+                    setMargin(rootView)
                 }
             }
+        }
+
+        if (!requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
+            hookAskQBaoOperationBar()
         }
 
         if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
@@ -320,6 +318,116 @@ object MultiActionHook : CommonSwitchFunctionHook(
         imageView.setImageResource(resId)
         imageView.id = R.id.ketalRecallImageView
         return imageView
+    }
+
+    private fun hookAskQBaoOperationBar() {
+        runCatching {
+            val barClass = Initiator.load("com.tencent.mobileqq.aio.input.multiselect.AskQBaoMultiSelectOperationBar")
+                ?: return
+            val rebuildMethods = barClass.declaredMethods.filter { m ->
+                (m.name == "setComicEntryVisible" && m.parameterTypes.size == 1) ||
+                    (m.returnType == Void.TYPE &&
+                        m.parameterTypes.contentEquals(arrayOf(Int::class.java, Boolean::class.java, Boolean::class.java)))
+            }
+            rebuildMethods.forEach { method ->
+                method.hookAfter(this) { param ->
+                    val bar = param.thisObject as? LinearLayout ?: return@hookAfter
+                    injectAskQBaoOperationBar(bar)
+                }
+            }
+            barClass.declaredConstructors.forEach { ctor ->
+                ctor.hookAfter(this) { param ->
+                    val bar = param.thisObject as? LinearLayout ?: return@hookAfter
+                    injectAskQBaoOperationBar(bar)
+                }
+            }
+        }.onFailure {
+            Log.w("MultiActionHook: failed to hook AskQBaoMultiSelectOperationBar", it)
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun injectAskQBaoOperationBar(bar: LinearLayout) {
+        if (bar.findViewById<View?>(R.id.ketalRecallImageView) != null) return
+        val vb = bar.javaClass.declaredFields.firstOrNull {
+            !Modifier.isStatic(it.modifiers) && View.OnClickListener::class.java.isAssignableFrom(it.type)
+        }?.apply { isAccessible = true }?.get(bar) ?: return
+
+        val actionList = bar.javaClass.declaredFields.firstOrNull {
+            !Modifier.isStatic(it.modifiers) && MutableList::class.java.isAssignableFrom(it.type)
+        }?.apply { isAccessible = true }?.get(bar) as? MutableList<View>
+
+        val context = bar.context
+        val iconResId = if (ResUtils.isInNightMode()) R.drawable.ic_recall_28dp_white else R.drawable.ic_recall_28dp_black
+        val alpha = actionList?.firstOrNull()?.alpha ?: 1.0f
+
+        if (bar.orientation == LinearLayout.VERTICAL) {
+            val lastRow = (bar.childCount - 1 downTo 0)
+                .map { bar.getChildAt(it) }
+                .firstOrNull { it is LinearLayout } as? LinearLayout ?: return
+            var sampleChild: View? = null
+            var emptySlot: FrameLayout? = null
+            for (i in 0 until lastRow.childCount) {
+                val child = lastRow.getChildAt(i) as? FrameLayout ?: continue
+                if (child.childCount > 0 && sampleChild == null) {
+                    sampleChild = child.getChildAt(0)
+                } else if (child.childCount == 0 && emptySlot == null) {
+                    emptySlot = child
+                }
+            }
+            val slot = emptySlot ?: return
+            val iconView = ImageView(context).apply {
+                id = R.id.ketalRecallImageView
+                setImageResource(iconResId)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                isClickable = false
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                if (sampleChild != null) {
+                    setPadding(
+                        sampleChild.paddingLeft,
+                        sampleChild.paddingTop,
+                        sampleChild.paddingRight,
+                        sampleChild.paddingBottom
+                    )
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+            }
+            slot.contentDescription = "撤回"
+            slot.isClickable = true
+            slot.isFocusable = true
+            slot.alpha = alpha
+            slot.setOnClickListener { recallNt(it.context, vb) }
+            slot.addView(iconView)
+            actionList?.add(slot)
+        } else {
+            val count = bar.childCount
+            if (count < 3) return
+            val sampleView = bar.getChildAt(1)
+            val recallView = create(context, iconResId, sampleView.contentDescription != null, vb).apply {
+                setPadding(
+                    sampleView.paddingLeft,
+                    sampleView.paddingTop,
+                    sampleView.paddingRight,
+                    sampleView.paddingBottom
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { gravity = Gravity.CENTER_VERTICAL }
+                this.alpha = alpha
+            }
+            val separator = View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 0).apply { weight = 1.0f }
+            }
+            bar.addView(recallView, count - 2)
+            bar.addView(separator, count - 1)
+            actionList?.add(recallView)
+        }
     }
 
     override fun onAIOParamUpdate(AIOParam: Any?) {
