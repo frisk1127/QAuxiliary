@@ -28,24 +28,37 @@ import io.github.qauxv.base.annotation.FunctionHookEntry
 import io.github.qauxv.base.annotation.UiItemAgentEntry
 import io.github.qauxv.dsl.FunctionEntryRouter
 import io.github.qauxv.hook.CommonSwitchFunctionHook
-import io.github.qauxv.util.QQVersion
 import io.github.qauxv.util.dexkit.DexKit
+import io.github.qauxv.util.dexkit.EditTroopNameHelper_enableNew
 import io.github.qauxv.util.dexkit.UnlockTroopNameLimitClass
-import io.github.qauxv.util.requireMaxQQVersion
 import xyz.nextalone.util.throwOrTrue
 
 @FunctionHookEntry
 @UiItemAgentEntry
 object UnlockTroopNameLimit : CommonSwitchFunctionHook(
-    targets = arrayOf(UnlockTroopNameLimitClass)
+    targets = arrayOf(UnlockTroopNameLimitClass, EditTroopNameHelper_enableNew)
 ) {
     override val name = "允许群名带表情"
     override val uiItemLocation = FunctionEntryRouter.Locations.Auxiliary.EXPERIMENTAL_CATEGORY
-    override val isAvailable = requireMaxQQVersion(QQVersion.QQ_9_0_90)
 
     override fun initOnce() = throwOrTrue {
-        DexKit.requireClassFromCache(UnlockTroopNameLimitClass)
-            .getDeclaredMethod("filter", CharSequence::class.java, Int::class.java, Int::class.java, Spanned::class.java, Int::class.java, Int::class.java)
-            .hookReplace { null }
+        var hooked = false
+        DexKit.loadClassFromCache(UnlockTroopNameLimitClass)?.let { filterClass ->
+            filterClass.getDeclaredMethod(
+                "filter",
+                CharSequence::class.java,
+                Int::class.java,
+                Int::class.java,
+                Spanned::class.java,
+                Int::class.java,
+                Int::class.java
+            ).hookReplace { null }
+            hooked = true
+        }
+        DexKit.loadMethodFromCache(EditTroopNameHelper_enableNew)?.let { enableNewMethod ->
+            enableNewMethod.hookReplace { false }
+            hooked = true
+        }
+        check(hooked) { "UnlockTroopNameLimit: no target found" }
     }
 }

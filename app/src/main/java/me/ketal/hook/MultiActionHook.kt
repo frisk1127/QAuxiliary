@@ -173,38 +173,62 @@ object MultiActionHook : CommonSwitchFunctionHook(
             hookAskQBaoOperationBar()
         }
 
-        if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
-            // 20241228 TIM_NT 貌似使用别的方法
-            DexKit.requireClassFromCache(MultiSelectBarVM).method("L")
+        val intentClass = DexKit.requireClassFromCache(MultiSelectToBottomIntent)
+        val vmClass = if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
+            DexKit.requireClassFromCache(MultiSelectBarVM)
         } else if (requireMinQQVersion(QQVersion.QQ_9_1_5_BETA_20015)) {
-            DexKit.requireClassFromCache(MultiSelectBarVM).method("handleIntent")
+            DexKit.requireClassFromCache(MultiSelectBarVM)
         } else {
-            Initiator.loadClass("com.tencent.mobileqq.aio.input.multiselect.MultiSelectBarVM").method("handleIntent")
-        }!!.hookBefore(this) {
-            // 劫持一个 intent 自己传参
-            val intent = it.args[0]
+            Initiator.loadClass("com.tencent.mobileqq.aio.input.multiselect.MultiSelectBarVM")
+        }
 
-            val intentClass = DexKit.requireClassFromCache(MultiSelectToBottomIntent)
-            if (intent.javaClass.isAssignableFrom(intentClass)) {
-                val flags = Reflex.getFirstByType(intent, Int::class.java)
-                if (flags != -114514) return@hookBefore
-                val mContext = it.thisObject.invoke("getMContext")!!
-                val multiSelectUtilClazz = Initiator.loadClass("com.tencent.mobileqq.aio.msglist.holder.component.multifoward.b")
-                val selectUtil = Reflex.getStaticObject(multiSelectUtilClazz, "a")
-                val m = multiSelectUtilClazz.findMethod { returnType.isAssignableFrom(List::class.java) }
-                val list = (m.invoke(selectUtil, mContext) as List<*>)
-                    .map { it!!.invoke("getMsgId") as Long }
-                Log.d("handleIntent, msg: ${list.joinToString("\n") { it.toString() }}")
-                val msgServer = MsgServiceHelper.getKernelMsgService(AppRuntimeHelper.getAppRuntime()!!)
-                thread {
-                    list.chunked(10).forEach { subList ->
-                        msgServer!!.recallMsg(SessionUtils.AIOParam2Contact(nt_aioParam), ArrayList<Long>(subList)) { i2, str ->
-                            Log.d("do recallMsg result:$str")
-                        }
-                        sleep(3500)
-                    }
+        val handleIntentMethods = buildList {
+            if (requireMinTimVersion(TIMVersion.TIM_4_0_95_BETA)) {
+                vmClass.method("L")?.let { add(it) }
+            } else {
+                vmClass.method("handleIntent")?.let { add(it) }
+                // AskQBaoMultiSelectBarVM overrides handleIntent and calls super.O(s) directly
+                val intentBaseClass = intentClass.superclass
+                if (intentBaseClass != null && intentBaseClass != Any::class.java) {
+                    vmClass.declaredMethods.firstOrNull { m ->
+                        m.name != "handleIntent" &&
+                            m.returnType == Void.TYPE &&
+                            m.parameterTypes.size == 1 &&
+                            m.parameterTypes[0] == intentBaseClass
+                    }?.let { add(it) }
                 }
-                it.result = null
+            }
+        }
+        check(handleIntentMethods.isNotEmpty()) { "MultiActionHook: handleIntent method not found in ${vmClass.name}" }
+
+        handleIntentMethods.forEach { targetMethod ->
+            targetMethod.hookBefore(this) {
+                val intent = it.args[0] ?: return@hookBefore
+                if (intent.javaClass.isAssignableFrom(intentClass)) {
+                    val flags = Reflex.getFirstByType(intent, Int::class.java)
+                    if (flags != -114514) return@hookBefore
+                    val mContext = it.thisObject.invoke("getMContext")!!
+                    val multiSelectUtilClazz = Initiator.loadClass("com.tencent.mobileqq.aio.msglist.holder.component.multifoward.b")
+                    val selectUtil = Reflex.getStaticObject(multiSelectUtilClazz, "a")
+                    val m = multiSelectUtilClazz.declaredMethods.firstOrNull { method ->
+                        method.name == "f" && method.parameterTypes.size == 1 && List::class.java.isAssignableFrom(method.returnType)
+                    } ?: multiSelectUtilClazz.findMethod { returnType.isAssignableFrom(List::class.java) }
+                    m.isAccessible = true
+                    val list = (m.invoke(selectUtil, mContext) as List<*>)
+                        .map { item -> item!!.invoke("getMsgId") as Long }
+                    Log.d("handleIntent, msg: ${list.joinToString("\n") { id -> id.toString() }}")
+                    val aioParam = nt_aioParam ?: runCatching { mContext.invoke("g") }.getOrNull()
+                    val msgServer = MsgServiceHelper.getKernelMsgService(AppRuntimeHelper.getAppRuntime()!!)
+                    thread {
+                        list.chunked(10).forEach { subList ->
+                            msgServer!!.recallMsg(SessionUtils.AIOParam2Contact(aioParam), ArrayList<Long>(subList)) { _, str ->
+                                Log.d("do recallMsg result:$str")
+                            }
+                            sleep(3500)
+                        }
+                    }
+                    it.result = null
+                }
             }
         }
 

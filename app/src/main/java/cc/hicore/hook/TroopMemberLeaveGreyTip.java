@@ -27,12 +27,18 @@ import cc.ioctl.util.HookUtils;
 import cc.ioctl.util.Reflex;
 import io.github.qauxv.base.annotation.FunctionHookEntry;
 import io.github.qauxv.base.annotation.UiItemAgentEntry;
+import io.github.qauxv.bridge.AppRuntimeHelper;
 import io.github.qauxv.bridge.ContactUtils;
 import io.github.qauxv.bridge.GreyTipBuilder;
 import io.github.qauxv.bridge.QQMessageFacade;
+import io.github.qauxv.bridge.kernelcompat.ContactCompat;
+import io.github.qauxv.bridge.ntapi.ChatTypeConstants;
+import io.github.qauxv.bridge.ntapi.NtGrayTipHelper;
+import io.github.qauxv.bridge.ntapi.RelationNTUinAndUidApi;
 import io.github.qauxv.dsl.FunctionEntryRouter;
 import io.github.qauxv.hook.CommonSwitchFunctionHook;
 import io.github.qauxv.util.Initiator;
+import io.github.qauxv.util.Log;
 import io.github.qauxv.util.SyncUtils;
 import io.github.qauxv.util.dexkit.CMessageRecordFactory;
 import io.github.qauxv.util.dexkit.COnlinePushPbPushTransMsg;
@@ -41,6 +47,7 @@ import io.github.qauxv.util.dexkit.DexKit;
 import io.github.qauxv.util.dexkit.DexKitTarget;
 import io.github.qauxv.util.dexkit.NContactUtils_getBuddyName;
 import io.github.qauxv.util.dexkit.NContactUtils_getDiscussionMemberShowName;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Objects;
@@ -52,14 +59,20 @@ public class TroopMemberLeaveGreyTip extends CommonSwitchFunctionHook {
 
     public static final TroopMemberLeaveGreyTip INSTANCE = new TroopMemberLeaveGreyTip();
 
+    private static boolean hasNtRemovePushProcessor() {
+        return Initiator.load("com.tencent.qqnt.push.processor.TroopMemberRemovePushProcessor") != null;
+    }
+
     private TroopMemberLeaveGreyTip() {
-        super(SyncUtils.PROC_MAIN, new DexKitTarget[]{
-                CMessageRecordFactory.INSTANCE,
-                CSystemMessageProcessor.INSTANCE,
-                COnlinePushPbPushTransMsg.INSTANCE,
-                NContactUtils_getDiscussionMemberShowName.INSTANCE,
-                NContactUtils_getBuddyName.INSTANCE,
-        });
+        super(SyncUtils.PROC_MAIN, hasNtRemovePushProcessor()
+                ? new DexKitTarget[0]
+                : new DexKitTarget[]{
+                        CMessageRecordFactory.INSTANCE,
+                        CSystemMessageProcessor.INSTANCE,
+                        COnlinePushPbPushTransMsg.INSTANCE,
+                        NContactUtils_getDiscussionMemberShowName.INSTANCE,
+                        NContactUtils_getBuddyName.INSTANCE,
+                });
         // The MSF process is not required to be hooked, said by the original author.
     }
 
@@ -83,6 +96,31 @@ public class TroopMemberLeaveGreyTip extends CommonSwitchFunctionHook {
 
     @Override
     protected boolean initOnce() throws Exception {
+        Class<?> kNtPushCallback = Initiator.load("com.tencent.qqnt.push.processor.TroopMemberRemovePushProcessor$onPushReceive$1");
+        if (kNtPushCallback != null) {
+            Method invokeMethod = kNtPushCallback.getDeclaredMethod("invoke", boolean.class, String.class);
+            HookUtils.hookBeforeIfEnabled(this, invokeMethod, param -> {
+                boolean success = (boolean) param.args[0];
+                String memberUin = (String) param.args[1];
+                if (!success || memberUin == null || memberUin.isEmpty()) {
+                    return;
+                }
+                long troopUin = 0L;
+                int optType = 0;
+                for (Field f : param.thisObject.getClass().getDeclaredFields()) {
+                    f.setAccessible(true);
+                    if (f.getType() == long.class && troopUin == 0L) {
+                        troopUin = f.getLong(param.thisObject);
+                    } else if (f.getType() == int.class && optType == 0) {
+                        optType = f.getInt(param.thisObject);
+                    }
+                }
+                if (troopUin > 0L) {
+                    commitNtTroopMemberLeaveGreyTip(troopUin, memberUin, optType);
+                }
+            });
+            return true;
+        }
         HookUtils.hookBeforeIfEnabled(this,
                 Objects.requireNonNull(DexKit.loadClassFromCache(COnlinePushPbPushTransMsg.INSTANCE), "OnlinePushPbPushTransMsg")
                         .getDeclaredMethod("a", Initiator.loadClass("com.tencent.mobileqq.app.MessageHandler"),
@@ -209,6 +247,51 @@ public class TroopMemberLeaveGreyTip extends CommonSwitchFunctionHook {
             ArrayList<Object> list = new ArrayList<>(1);
             list.add(greyTip);
             QQMessageFacade.commitMessageRecordList(list);
+        }
+    }
+
+    private static void commitNtTroopMemberLeaveGreyTip(long troopUin, String memberUin, int optType) {
+        try {
+            String troopUinStr = String.valueOf(troopUin);
+            String memberName;
+            try {
+                memberName = ContactUtils.getTroopMemberNick(troopUinStr, memberUin);
+            } catch (Throwable ignored) {
+                memberName = memberUin;
+            }
+            if (memberName == null || memberName.isEmpty()) {
+                memberName = memberUin;
+            }
+            String uid = RelationNTUinAndUidApi.getUidFromUin(memberUin);
+            if (uid == null || uid.isEmpty()) {
+                uid = "u_0000000000000000000000";
+            }
+            NtGrayTipHelper.NtGrayTipJsonBuilder builder = new NtGrayTipHelper.NtGrayTipJsonBuilder();
+            builder.appendText("成员");
+            builder.append(new NtGrayTipHelper.NtGrayTipJsonBuilder.UserItem(memberUin, uid, memberName));
+            if (optType == 3 || optType == 131) {
+                builder.appendText("被移出了群");
+            } else {
+                builder.appendText("退出了群");
+            }
+            mqq.app.AppRuntime app = AppRuntimeHelper.getAppRuntime();
+            if (app == null) {
+                return;
+            }
+            NtGrayTipHelper.addLocalJsonGrayTipMsg(
+                    app,
+                    new ContactCompat(ChatTypeConstants.GROUP, troopUinStr, ""),
+                    NtGrayTipHelper.createLocalJsonElement(NtGrayTipHelper.AIO_AV_GROUP_NOTICE, builder.build().toString(), ""),
+                    true,
+                    true,
+                    (result, errMsg) -> {
+                        if (result != 0) {
+                            Log.e("TroopMemberLeaveGreyTip: addLocalJsonGrayTipMsg failed, result=" + result + ", msg=" + errMsg);
+                        }
+                    }
+            );
+        } catch (Throwable t) {
+            Log.e("TroopMemberLeaveGreyTip: commitNtTroopMemberLeaveGreyTip failed", t);
         }
     }
 }

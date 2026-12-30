@@ -49,7 +49,9 @@ public class ShowHideEmo extends CommonSwitchFunctionHook {
     public static final ShowHideEmo INSTANCE = new ShowHideEmo();
 
     private ShowHideEmo() {
-        super(new DexKitTarget[]{NT_SysAndEmojiResInfo.INSTANCE});
+        super(Initiator.load("com.tencent.mobileqq.emoticon.QQSysAndEmojiResInfo") != null
+                ? new DexKitTarget[0]
+                : new DexKitTarget[]{NT_SysAndEmojiResInfo.INSTANCE});
     }
 
     @NonNull
@@ -66,6 +68,38 @@ public class ShowHideEmo extends CommonSwitchFunctionHook {
 
     @Override
     protected boolean initOnce() throws Exception {
+        Class<?> kQQSysAndEmojiResInfo = Initiator.load("com.tencent.mobileqq.emoticon.QQSysAndEmojiResInfo");
+        if (kQQSysAndEmojiResInfo != null) {
+            boolean hooked = false;
+            for (Method m : kQQSysAndEmojiResInfo.getDeclaredMethods()) {
+                if (m.getReturnType() == boolean.class && !Modifier.isAbstract(m.getModifiers())) {
+                    String name = m.getName();
+                    if ("isEmoticonHide".equals(name)
+                            || "checkEmoticonShouldHide".equals(name)
+                            || "isEmoticonTimeExpired".equals(name)
+                            || "checkEmoticonExpired".equals(name)) {
+                        HookUtils.hookBeforeIfEnabled(this, m, param -> param.setResult(false));
+                        hooked = true;
+                    }
+                }
+            }
+            if (!QAppUtils.isQQnt()) {
+                Class<?> kQQSysFaceUtil = Initiator.load("com.tencent.mobileqq.emoticon.QQSysFaceUtil");
+                if (kQQSysFaceUtil != null) {
+                    try {
+                        HookUtils.hookBeforeIfEnabled(this, kQQSysFaceUtil.getDeclaredMethod("isAniSticker", int.class),
+                                param -> {
+                                    int check = (int) param.args[0];
+                                    param.setResult(isSticker(check));
+                                });
+                    } catch (NoSuchMethodException ignored) {
+                    }
+                }
+            }
+            if (hooked) {
+                return true;
+            }
+        }
         if (QAppUtils.isQQnt()) {
             Method[] ms = DexKit.requireClassFromCache(NT_SysAndEmojiResInfo.INSTANCE).getDeclaredMethods();
             for (Method m : ms) {
@@ -76,20 +110,7 @@ public class ShowHideEmo extends CommonSwitchFunctionHook {
             }
             return false;
         }
-        HookUtils.hookBeforeIfEnabled(this,
-                Initiator.loadClass("com.tencent.mobileqq.emoticon.QQSysAndEmojiResInfo")
-                        .getDeclaredMethod("isEmoticonHide", Initiator.loadClass("com.tencent.mobileqq.emoticon.QQSysAndEmojiResInfo$QQEmoConfigItem")),
-                param -> param.setResult(false)
-        );
-        Class<?> kQQSysFaceUtil = Initiator.load("com.tencent.mobileqq.emoticon.QQSysFaceUtil");
-        if (kQQSysFaceUtil != null) {
-            HookUtils.hookBeforeIfEnabled(this, kQQSysFaceUtil.getDeclaredMethod("isAniSticker", int.class),
-                    param -> {
-                        int check = (int) param.args[0];
-                        param.setResult(isSticker(check));
-                    });
-        }
-        return true;
+        return false;
     }
 
     public static boolean isSticker(int i) {

@@ -1104,7 +1104,15 @@ data object UnlockTroopNameLimitClass : DexKitTarget.UsingStr() {
     override val findMethod = false
     override val traitString = arrayOf("[☀-⟿]")
     override val declaringClass = "Lcom/tencent/mobileqq/activity/editservice/EditTroopMemberNickService\$EmojiFilter;"
-    override val filter = DexKitFilter.strInClsName("com/tencent/mobileqq/activity/editservice/EditTroopMemberNickService")
+    override val filter = DexKitFilter.strInClsName("com/tencent/mobileqq/activity/editservice/EditTroopMemberNickService") or
+        DexKitFilter.strInClsName("com/tencent/mobileqq/troop/activity/")
+}
+
+data object EditTroopNameHelper_enableNew : DexKitTarget.UsingStringVector() {
+    override val findMethod = true
+    override val traitStringVectors = arrayOf(arrayOf("9270_troop_name_edit", "EditTroopNameHelper"))
+    override val declaringClass = "Lcom/tencent/mobileqq/troop/troopsetting/modules/modifyname/EditTroopNameHelper;"
+    override val filter = DexKitFilter.strInClsName("com/tencent/mobileqq/troop/troopsetting/modules/modifyname/")
 }
 
 data object DisableLightInteractionMethod : DexKitTarget.UsingStr() {
