@@ -29,6 +29,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import androidx.annotation.NonNull;
+import cc.hicore.QApp.QAppUtils;
 import cc.ioctl.util.HookUtils;
 import cc.ioctl.util.Reflex;
 import io.github.qauxv.base.annotation.FunctionHookEntry;
@@ -54,7 +55,10 @@ public class GalleryBgHook extends CommonSwitchFunctionHook {
     public static final GalleryBgHook INSTANCE = new GalleryBgHook();
 
     private GalleryBgHook() {
-        super(SyncUtils.PROC_PEAK | SyncUtils.PROC_MAIN, new DexKitTarget[]{CAbsGalScene.INSTANCE, CGalleryBaseScene.INSTANCE});
+        super(SyncUtils.PROC_PEAK | SyncUtils.PROC_MAIN,
+                QAppUtils.isQQnt()
+                        ? new DexKitTarget[0]
+                        : new DexKitTarget[]{CAbsGalScene.INSTANCE, CGalleryBaseScene.INSTANCE});
     }
 
     @Override
@@ -68,13 +72,34 @@ public class GalleryBgHook extends CommonSwitchFunctionHook {
                     Object mDragLayout = Reflex.getInstanceObject(param.thisObject,
                             HostInfo.requireMinQQVersion(QQVersion.QQ_9_0_56) ? "dragLayout" : "mDragLayout",
                             null);
-                    Reflex.setInstanceObject(mDragLayout, "mWindowBgDrawable", new ColorDrawable(Color.TRANSPARENT));
+                    if (mDragLayout != null) {
+                        ColorDrawable transparent = new ColorDrawable(Color.TRANSPARENT);
+                        try {
+                            Reflex.setInstanceObject(mDragLayout, "windowBgDrawable", transparent);
+                        } catch (NoSuchFieldException ignored) {
+                            try {
+                                Reflex.setInstanceObject(mDragLayout, "mWindowBgDrawable", transparent);
+                            } catch (NoSuchFieldException ignored2) {
+                                // fallback by field type
+                                for (Field f : mDragLayout.getClass().getDeclaredFields()) {
+                                    if (ColorDrawable.class.isAssignableFrom(f.getType())) {
+                                        f.setAccessible(true);
+                                        f.set(mDragLayout, transparent);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 });
             }
             Method m2 = kRFWLayerAnimPart.getDeclaredMethod("updateBackgroundAlpha", int.class);
             HookUtils.hookBeforeIfEnabled(this, m2, param -> {
                 param.args[0] = 0;
             });
+            if (QAppUtils.isQQnt()) {
+                return true;
+            }
         }
         // for QQ >= 8.3.5
         Class<?> kBrowserBaseScene = DexKit.loadClassFromCache(CGalleryBaseScene.INSTANCE);

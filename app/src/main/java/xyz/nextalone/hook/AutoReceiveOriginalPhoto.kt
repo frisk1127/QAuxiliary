@@ -21,6 +21,7 @@
  */
 package xyz.nextalone.hook
 
+import android.view.View
 import com.github.kyuubiran.ezxhelper.utils.Log
 import com.github.kyuubiran.ezxhelper.utils.hookAfter
 import io.github.qauxv.base.annotation.FunctionHookEntry
@@ -28,6 +29,7 @@ import io.github.qauxv.base.annotation.UiItemAgentEntry
 import io.github.qauxv.dsl.FunctionEntryRouter
 import io.github.qauxv.hook.CommonSwitchFunctionHook
 import io.github.qauxv.step.Step
+import io.github.qauxv.util.Initiator
 import io.github.qauxv.util.Initiator.getHostClassLoader
 import io.github.qauxv.util.PlayQQVersion
 import io.github.qauxv.util.QQVersion
@@ -51,14 +53,61 @@ import java.lang.reflect.Modifier
 @UiItemAgentEntry
 object AutoReceiveOriginalPhoto : CommonSwitchFunctionHook(
     SyncUtils.PROC_ANY,
-    arrayOf(CAIOPictureView)
+    if (Initiator.load("com.tencent.richframework.gallery.section.QQLayerCommonOriginPicSection") != null) {
+        emptyArray()
+    } else {
+        arrayOf(CAIOPictureView)
+    }
 ), DexKitFinder {
 
     override val name: String = "聊天自动接收原图"
 
     override val uiItemLocation = FunctionEntryRouter.Locations.Auxiliary.CHAT_CATEGORY
 
+    private fun hasCommonOriginPicSection(): Boolean {
+        return Initiator.load("com.tencent.richframework.gallery.section.QQLayerCommonOriginPicSection") != null
+    }
+
+    private fun tryAutoClickOriginPic(section: Any) {
+        runCatching {
+            val clazz = section.javaClass
+            val buttonStateField = clazz.getDeclaredField("mButtonState").apply { isAccessible = true }
+            if (buttonStateField.getInt(section) != 1) return
+            val isSelectedField = clazz.getDeclaredField("isSelected").apply { isAccessible = true }
+            if (!isSelectedField.getBoolean(section)) return
+            val originLayoutField = clazz.getDeclaredField("originPicLayout").apply { isAccessible = true }
+            val originLayout = originLayoutField.get(section) as? View ?: return
+            if (originLayout.visibility == View.VISIBLE) {
+                originLayout.post {
+                    runCatching {
+                        if (buttonStateField.getInt(section) == 1 && originLayout.visibility == View.VISIBLE) {
+                            originLayout.performClick()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     override fun initOnce(): Boolean {
+        val commonOriginPicSection = Initiator.load("com.tencent.richframework.gallery.section.QQLayerCommonOriginPicSection")
+        if (commonOriginPicSection != null) {
+            commonOriginPicSection.declaredMethods.firstOrNull {
+                it.name == "updateRawPic" && it.parameterTypes.size == 1
+            }?.hookAfter {
+                if (isEnabled) {
+                    tryAutoClickOriginPic(it.thisObject)
+                }
+            }
+            commonOriginPicSection.declaredMethods.firstOrNull {
+                it.name == "onVisibleChangedV2" && it.parameterTypes.size == 2
+            }?.hookAfter {
+                if (isEnabled) {
+                    tryAutoClickOriginPic(it.thisObject)
+                }
+            }
+            return true
+        }
         if (requireMinQQVersion(QQVersion.QQ_8_9_63_BETA_11345)) {
 //            Initiator.loadClass("com.tencent.qqnt.aio.gallery.part.d").declaredMethods.single { method ->
             DexKit.requireMethodFromCache(OriginalPhotoNT_onInitView).declaringClass.declaredMethods.single { method ->
@@ -113,7 +162,11 @@ object AutoReceiveOriginalPhoto : CommonSwitchFunctionHook(
     }
 
     override val isNeedFind: Boolean
-        get() = NAIOPictureView_onDownloadOriginalPictureClick.descCache == null || (requireMinQQVersion(QQVersion.QQ_8_9_63_BETA_11345) && OriginalPhotoNT_onInitView.descCache == null)
+        get() = if (hasCommonOriginPicSection()) {
+            false
+        } else {
+            NAIOPictureView_onDownloadOriginalPictureClick.descCache == null || (requireMinQQVersion(QQVersion.QQ_8_9_63_BETA_11345) && OriginalPhotoNT_onInitView.descCache == null)
+        }
 
     override fun doFind(): Boolean {
         getCurrentBackend().use { backend ->

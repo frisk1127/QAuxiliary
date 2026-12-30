@@ -77,14 +77,21 @@ import kotlin.concurrent.thread
 @FunctionHookEntry
 @UiItemAgentEntry
 object MultiActionHook : CommonSwitchFunctionHook(
-    arrayOf(
-        CMessageCache,
-        CMessageRecordFactory,
-        NBaseChatPie_createMulti,
-        CMultiMsgManager,
-        MultiSelectToBottomIntent,
-        MultiSelectBarVM,
-    )
+    if (QAppUtils.isQQnt()) {
+        arrayOf(
+            MultiSelectToBottomIntent,
+            MultiSelectBarVM,
+        )
+    } else {
+        arrayOf(
+            CMessageCache,
+            CMessageRecordFactory,
+            NBaseChatPie_createMulti,
+            CMultiMsgManager,
+            MultiSelectToBottomIntent,
+            MultiSelectBarVM,
+        )
+    }
 ), SessionHooker.IAIOParamUpdate {
 
     override val name = "批量撤回消息"

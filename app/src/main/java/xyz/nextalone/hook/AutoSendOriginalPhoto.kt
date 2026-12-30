@@ -58,11 +58,17 @@ import java.lang.reflect.Modifier
 @UiItemAgentEntry
 object AutoSendOriginalPhoto : CommonSwitchFunctionHook(
     targetProc = SyncUtils.PROC_MAIN or SyncUtils.PROC_PEAK,
-    targets = arrayOf(
-        Hd_AutoSendOriginalPhoto_guildPicker_Method,
-        Hd_AutoSendOriginalPhoto_photoListPanel_Method,
-        GuildPhotoPanelVB
-    )
+    targets = if (QAppUtils.isQQnt()) {
+        arrayOf(
+            Hd_AutoSendOriginalPhoto_guildPicker_Method,
+            GuildPhotoPanelVB
+        )
+    } else {
+        arrayOf(
+            Hd_AutoSendOriginalPhoto_guildPicker_Method,
+            Hd_AutoSendOriginalPhoto_photoListPanel_Method
+        )
+    }
 ) {
 
     override val name = "聊天自动发送原图"
@@ -120,13 +126,14 @@ object AutoSendOriginalPhoto : CommonSwitchFunctionHook(
                 Log.w("AutoSendOriginalPhoto: failed to hook GuildPhotoPanelVB", it)
             }
             //频道全屏和群聊部分情况全屏
-            DexKit.requireMethodFromCache(Hd_AutoSendOriginalPhoto_guildPicker_Method).hookBefore {
+            DexKit.loadMethodFromCache(Hd_AutoSendOriginalPhoto_guildPicker_Method)?.hookBefore {
                 it.args.forEachIndexed { index, arg ->
                     if (arg is Boolean) {
                         it.args[index] = true
                     }
                 }
             }
+            return@throwOrTrue
         }
 
         //截至2023.6.21，仍有一些项目在使用旧版组件（如频道），故保留其他hook
